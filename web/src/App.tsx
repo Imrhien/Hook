@@ -9,6 +9,7 @@ import {
   Server,
   Plus,
   Trash2,
+  Pencil,
   RefreshCw,
   Settings,
   Sliders,
@@ -39,9 +40,11 @@ interface LibraryItem {
   title: string;
   year?: number;
   poster_path?: string;
+  overview?: string; //CLEANUP: updating library interface with new modal
   status: string;
   root_folder?: string;
   quality_profile_id?: number | null;
+  current_quality?: string | null;
 }
 
 interface SeasonInfo {
@@ -696,12 +699,164 @@ function LibraryTvSeasonsMenu({
   );
 }
 
+interface EditMediaModalProps {
+  item: LibraryItem | null;
+  profiles: QualityProfile[];
+  notify: (msg: string) => void;
+  onRefreshLibrary: () => Promise<void>;
+  onChangeProfile: (mediaId: number, nextProfileId: number | null) => Promise<void> | void;
+  onDeleteItem: (
+    e: React.MouseEvent<HTMLButtonElement>,
+    item: LibraryItem
+  ) => Promise<void> | void;
+  onSearchReleases: (title: string, year?: number, mediaId?: number) => Promise<void> | void;
+  onClose: () => void;
+}
+
+function EditMediaModal({
+  item,
+  profiles,
+  notify,
+  onRefreshLibrary,
+  onChangeProfile,
+  onDeleteItem,
+  onSearchReleases,
+  onClose,
+}: EditMediaModalProps) {
+  if (!item) return null;
+
+  const isTv = item.media_type === 'tv';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+          <div>
+            <h2 className="text-base font-bold">
+              Edit {item.title} {item.year ? `(${item.year})` : ''}
+            </h2>
+            <p className="text-xs text-slate-400 uppercase mt-0.5">
+              {item.media_type}
+              {item.current_quality ? ` • Current: ${item.current_quality}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-5 max-h-[80vh] overflow-y-auto">
+          <div className="sm:col-span-1">
+            <PosterImage posterPath={item.poster_path} title={item.title} />
+          </div>
+
+          <div className="sm:col-span-2 space-y-4">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                Synopsis
+              </h3>
+              <p className="text-xs leading-relaxed text-slate-300">
+                {item.overview?.trim() || 'No synopsis available for this title.'}
+              </p>
+            </div>
+
+            {profiles.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Desired Quality Profile
+                </label>
+                <select
+                  value={item.quality_profile_id ?? ''}
+                  onChange={(e) =>
+                    onChangeProfile(
+                      item.id,
+                      e.target.value ? Number(e.target.value) : null
+                    )
+                  }
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100"
+                >
+                  <option value="">None</option>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {isTv && (
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Desired Seasons
+                </h3>
+                <LibraryTvSeasonsMenu
+                  item={item}
+                  notify={notify}
+                  onRefreshLibrary={onRefreshLibrary}
+                />
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={async (e) => {
+                  await onDeleteItem(e, item);
+                  onClose();
+                }}
+                className="bg-rose-950/70 hover:bg-rose-600 border border-rose-800/80 hover:border-rose-500 text-rose-300 hover:text-white px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Title
+              </button>
+
+              <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const target = item;
+                      onClose();
+                      await onSearchReleases(target.title, target.year, target.id);
+                    }}
+                    className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    Manual Search
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-xs font-semibold transition"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================================
 // Main Application Component
 // ============================================================================
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('discover');
+  const [tab, setTab] = useState<Tab>('library');
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('vpn');
   const [vpn, setVpn] = useState<VpnStatus | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -721,6 +876,7 @@ export default function App() {
   // Library & top-nav scan state
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [editingMediaItem, setEditingMediaItem] = useState<LibraryItem | null>(null); //CLEANUP - adding new modal
 
   // Indexers state
   const [indexers, setIndexers] = useState<Indexer[]>([]);
@@ -1396,7 +1552,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- LIBRARY ---------------- */}
+{/* ---------------- LIBRARY ---------------- */}
         {tab === 'library' && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
             {library.map((item) => {
@@ -1407,95 +1563,65 @@ export default function App() {
                   ? 'bg-amber-950 text-amber-400 border-amber-800'
                   : 'bg-indigo-950 text-indigo-400 border-indigo-800';
 
-              const isTv = item.media_type === 'tv';
-
               return (
                 <div
                   key={item.id}
                   className="group relative bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden flex flex-col justify-between transition"
                 >
-                  {/* Hover trash button in the top-right corner */}
+                  {/* Hover edit button in the top-right corner */}
                   <button
                     type="button"
-                    onClick={(e) => handleDeleteLibraryItem(e, item)}
-                    title={`Delete ${item.title}`}
-                    aria-label={`Delete ${item.title}`}
+                    onClick={() => setEditingMediaItem(item)}
+                    title={`Edit ${item.title}`}
+                    aria-label={`Edit ${item.title}`}
                     className="
                       absolute top-2.5 right-2.5 z-10 p-2 rounded-lg
                       bg-slate-950/85 border border-slate-700 text-slate-200
                       opacity-0 group-hover:opacity-100 focus:opacity-100
-                      hover:bg-rose-600 hover:border-rose-500 hover:text-white
+                      hover:bg-indigo-600 hover:border-indigo-500 hover:text-white
                       transition-all duration-150
                     "
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Pencil className="w-4 h-4" />
                   </button>
 
                   <div>
-                    <PosterImage
-                      posterPath={item.poster_path}
-                      title={item.title}
-                    />
+                    <div className="relative">
+                      <PosterImage
+                        posterPath={item.poster_path}
+                        title={item.title}
+                      />
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-slate-950/80 backdrop-blur-sm border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-slate-200">
+                        {item.media_type}
+                      </span>
+                    </div>
+
                     <div className="p-3">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs text-slate-400 uppercase">
-                          {item.media_type}
-                        </span>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        {item.current_quality ? (
+                          <span
+                            title={`Current Quality: ${item.current_quality}`}
+                            className="-ml-px px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-slate-200 truncate"
+                          >
+                            {item.current_quality}
+                          </span>
+                        ) : (
+                          <span className="-ml-px px-1.5 py-0.5 rounded bg-slate-950/40 border border-slate-800/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            No File
+                          </span>
+                        )}
+
                         <span
-                          className={`text-[11px] px-2 py-0.5 rounded-full font-semibold border ${statusClass}`}
+                          className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold border ${statusClass}`}
                         >
                           {item.status}
                         </span>
                       </div>
-                      <h3 className="font-semibold text-sm line-clamp-1">
+
+                        <h3 className="font-semibold text-sm line-clamp-1">
                         {item.title}
-                      </h3>
-
-                      {profiles.length > 0 && (
-                        <div className="mt-2">
-                          <label className="block text-[11px] text-slate-400 mb-1">
-                            Desired Profile
-                          </label>
-                          <select
-                            value={item.quality_profile_id ?? ''}
-                            onChange={(e) =>
-                              handleChangeLibraryProfile(
-                                item.id,
-                                e.target.value ? Number(e.target.value) : null
-                              )
-                            }
-                            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200"
-                          >
-                            <option value="">None</option>
-                            {profiles.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {isTv && (
-                        <LibraryTvSeasonsMenu
-                          item={item}
-                          notify={notify}
-                          onRefreshLibrary={fetchLibrary}
-                        />
-                      )}
+                        </h3>
                     </div>
-                  </div>
-
-                  <div className="p-3 pt-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSearchReleases(item.title, item.year, item.id)
-                      }
-                      className="w-full bg-slate-800 hover:bg-slate-700 text-xs py-1.5 rounded-lg"
-                    >
-                      Manual Search
-                    </button>
                   </div>
                 </div>
               );
@@ -2069,6 +2195,17 @@ export default function App() {
         }}
         onGrab={handleGrabRelease}
       />
+
+      <EditMediaModal
+          item={library.find((m) => m.id === editingMediaItem?.id) ?? null}
+          profiles={profiles}
+          notify={notify}
+          onRefreshLibrary={fetchLibrary}
+          onChangeProfile={handleChangeLibraryProfile}
+          onDeleteItem={handleDeleteLibraryItem}
+          onSearchReleases={handleSearchReleases}
+          onClose={() => setEditingMediaItem(null)}
+        />
     </div>
   );
 }

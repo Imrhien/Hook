@@ -105,10 +105,12 @@ pub struct LibraryItem {
     pub media_type: String,
     pub title: String,
     pub year: Option<i32>,
+    pub overview: Option<String>,
     pub poster_path: Option<String>,
     pub status: String,
     pub root_folder: Option<String>,
     pub quality_profile_id: Option<i64>,
+    pub current_quality: Option<String>, //CLEANUP: adding for display on library card
 }
 
 #[derive(Serialize, FromRow)]
@@ -494,16 +496,18 @@ async fn handle_scan(
     }))
 }
 
+//CLEANUP: added Overview
 async fn handle_library(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<LibraryItem>>, (StatusCode, String)> {
     let items = sqlx::query_as::<_, LibraryItem>(
-        "SELECT id, tmdb_id, imdb_id, media_type, title, year, poster_path, status, root_folder, quality_profile_id FROM media_items ORDER BY title ASC",
+        "SELECT id, tmdb_id, imdb_id, media_type, title, year, poster_path, overview, status, root_folder, quality_profile_id, current_quality FROM media_items ORDER BY title ASC",
     )
-    .fetch_all(&state.db)
+    .fetch_all(&state.db) // `.await?` unwraps the `Result` or returns the mapped `(StatusCode, String)` error
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // `Json(items)` implements Axum's `IntoResponse` and serializes `Vec<LibraryItem>` to JSON.
     Ok(Json(items))
 }
 
