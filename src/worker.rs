@@ -372,6 +372,7 @@ struct QualityProfileHeaderRow {
     name: String,
     upgrade_allowed: bool,
     cutoff_quality: String,
+    is_default: bool,
 }
 
 async fn load_quality_profile_for_media(
@@ -379,10 +380,11 @@ async fn load_quality_profile_for_media(
     profile_id: Option<i64>,
 ) -> anyhow::Result<Option<QualityProfile>> {
     let header: Option<QualityProfileHeaderRow> = match profile_id {
+        // When a media item already has a `quality_profile_id`, load that exact profile.
         Some(id) => {
             sqlx::query_as(
                 r#"
-                SELECT id, name, upgrade_allowed, cutoff_quality
+                SELECT id, name, upgrade_allowed, cutoff_quality, is_default
                 FROM quality_profiles
                 WHERE id = ?
                 "#,
@@ -391,17 +393,36 @@ async fn load_quality_profile_for_media(
             .fetch_optional(db)
             .await?
         }
+        // When `profile_id` is `None`, prefer whichever profile is marked `is_default = 1`.
+        // If no profile has `is_default = 1`, fall back to the `'HD'` profile so
+        // automated searches still have a sensible profile.
         None => {
-            sqlx::query_as(
+            let default_row: Option<QualityProfileHeaderRow> = sqlx::query_as(
                 r#"
-                SELECT id, name, upgrade_allowed, cutoff_quality
+                SELECT id, name, upgrade_allowed, cutoff_quality, is_default
                 FROM quality_profiles
-                WHERE name = 'HD'
+                WHERE is_default = 1
                 LIMIT 1
                 "#,
             )
             .fetch_optional(db)
-            .await?
+            .await?;
+
+            match default_row {
+                Some(row) => Some(row),
+                None => {
+                    sqlx::query_as(
+                        r#"
+                        SELECT id, name, upgrade_allowed, cutoff_quality, is_default
+                        FROM quality_profiles
+                        WHERE name = 'HD'
+                        LIMIT 1
+                        "#,
+                    )
+                    .fetch_optional(db)
+                    .await?
+                }
+            }
         }
     };
 
@@ -425,6 +446,7 @@ async fn load_quality_profile_for_media(
         id: h.id,
         name: h.name,
         upgrade_allowed: h.upgrade_allowed,
+        is_default: h.is_default,
         cutoff_quality: h.cutoff_quality,
         items,
     }))

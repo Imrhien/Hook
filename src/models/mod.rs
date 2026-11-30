@@ -117,6 +117,23 @@ pub struct QualityProfile {
     pub id: i64,
     pub name: String,
     pub upgrade_allowed: bool,
+    pub is_default: bool,
     pub cutoff_quality: String,
     pub items: Vec<QualityProfileItem>,
+}
+
+// Request payload sent by the React frontend when selecting a default quality profile.
+// `Deserialize` tells `serde` how to parse incoming JSON into this struct.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SetDefaultQualityProfileRequest {
+    // Matches `id INTEGER PRIMARY KEY AUTOINCREMENT` in the `quality_profiles` table.
+    pub profile_id: i64,
+}
+
+// Response payload returned by the API with the active default profile ID.
+// `Serialize` tells `serde` how to convert this struct back into JSON.
+// `Option<i64>` becomes `null` in JSON if no row currently has `is_default = 1`.
+#[derive(Debug, Clone, Serialize)]
+pub struct DefaultQualityProfileResponse {
+    pub profile_id: Option<i64>,
 }

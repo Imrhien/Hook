@@ -13,7 +13,11 @@ use crate::{
     downloaders::DownloadStatus,
     indexers::{search_all_indexers_with_profile, IndexerConfig, ReleaseCandidate},
     metadata::{fetch_imdb_id, fetch_tv_episodes, search_tmdb, TmdbSearchResult},
-    models::{Quality, QualityProfile, QualityProfileItem},
+    // Import the new default-profile request/response DTOs alongside existing models.
+    models::{
+        DefaultQualityProfileResponse, Quality, QualityProfile, QualityProfileItem,
+        SetDefaultQualityProfileRequest,
+    },
     parser::{scan_directory, ScanSummary},
     vpn::{load_vpn_settings, VpnStatusResponse},
     worker::run_automated_wanted_search,
@@ -189,6 +193,8 @@ struct QualityProfileRow {
     name: String,
     upgrade_allowed: bool,
     cutoff_quality: String,
+    // SQLite stores `is_default` as `0` or `1`; `sqlx` decodes that into `bool`.
+    is_default: bool,
 }
 
 // ============================================================================
@@ -218,6 +224,8 @@ pub fn router() -> Router<AppState> {
         .route("/settings/tmdb", get(handle_get_tmdb_settings).post(handle_update_tmdb_settings))
         .route("/qualities", get(handle_list_available_qualities))
         .route("/quality-profiles", get(handle_list_profiles).post(handle_create_profile))
+        // Static `/quality-profiles/default` route registers GET and PUT for the active default profile.
+        .route("/quality-profiles/default", get(handle_get_default_profile).put(handle_set_default_profile),)
         .route("/quality-profiles/:id", put(handle_update_profile).delete(handle_delete_profile))
 }
 
@@ -330,7 +338,6 @@ async fn handle_create_request(
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    // Clone the TMDB key once up front so we can use it to look up `imdb_id`.
     let tmdb_key = state.tmdb_api_key.read().await.clone();
 
     let (media_id, current_status) = match existing {
@@ -356,9 +363,6 @@ async fn handle_create_request(
             (id, status)
         }
         None => {
-            // Fetch the IMDb ID (with "tt" stripped into `Option<i64>`) for this new item.
-            // If TMDB doesn't have one or the request fails, we log a warning and store `None`
-            // rather than failing the user's request.
             let imdb_id: Option<i64> = fetch_imdb_id(
                 &state.http,
                 &tmdb_key,
@@ -374,8 +378,19 @@ async fn handle_create_request(
                 None
             });
 
-            // Note: we added `imdb_id` to both the column list and `VALUES (...)`,
-            // and bound `imdb_id` right after `payload.tmdb_id`.
+            // Use the profile ID sent in the request if present; otherwise fall back
+            // to whichever profile has `is_default = 1` (and `1` if none is marked default).
+            let resolved_profile_id: i64 = match payload.quality_profile_id {
+                Some(pid) => pid,
+                None => sqlx::query_scalar::<_, i64>(
+                    "SELECT id FROM quality_profiles WHERE is_default = 1 LIMIT 1",
+                )
+                .fetch_optional(&state.db)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+                .unwrap_or(1),
+            };
+
             let id: i64 = sqlx::query_scalar(
                 r#"
                 INSERT INTO media_items (
@@ -394,7 +409,7 @@ async fn handle_create_request(
             .bind(&payload.overview)
             .bind(&payload.poster_path)
             .bind(&folder_path)
-            .bind(payload.quality_profile_id.unwrap_or(1))
+            .bind(resolved_profile_id)
             .fetch_one(&state.db)
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -404,7 +419,6 @@ async fn handle_create_request(
     };
 
     if payload.media_type == "tv" {
-        // Reuse `tmdb_key` from above so we don't re-read the lock or shadow the name.
         if let Ok(episodes) = fetch_tv_episodes(&state.http, &tmdb_key, payload.tmdb_id).await {
             for ep in episodes {
                 let is_monitored: i32 = match &payload.seasons {
@@ -504,11 +518,10 @@ async fn handle_library(
     let items = sqlx::query_as::<_, LibraryItem>(
         "SELECT id, tmdb_id, imdb_id, media_type, title, year, poster_path, overview, status, root_folder, quality_profile_id, current_quality FROM media_items ORDER BY title ASC",
     )
-    .fetch_all(&state.db) // `.await?` unwraps the `Result` or returns the mapped `(StatusCode, String)` error
+    .fetch_all(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    // `Json(items)` implements Axum's `IntoResponse` and serializes `Vec<LibraryItem>` to JSON.
     Ok(Json(items))
 }
 
@@ -566,14 +579,12 @@ fn resolve_media_folder_to_delete(
 
     let path = PathBuf::from(trimmed);
 
-    // If `root_folder` points to a file (or has a file extension when missing), step up to its parent folder.
     let target_dir = if path.is_file() || (!path.exists() && path.extension().is_some()) {
         path.parent()?.to_path_buf()
     } else {
         path
     };
 
-    // Safety guards: never delete empty/root paths or the top-level library folders themselves.
     let norm_target = std::fs::canonicalize(&target_dir).unwrap_or_else(|_| target_dir.clone());
     let norm_movies = std::fs::canonicalize(movies_dir).unwrap_or_else(|_| movies_dir.to_path_buf());
     let norm_shows = std::fs::canonicalize(shows_dir).unwrap_or_else(|_| shows_dir.to_path_buf());
@@ -843,7 +854,6 @@ struct RemovedDownloadInfo {
     title: String,
 }
 
-//delete an active download and change the media status back to missing
 async fn handle_remove_download(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1009,7 +1019,6 @@ async fn handle_search_releases(
     State(state): State<AppState>,
     Query(params): Query<SearchQuery>,
 ) -> Result<Json<Vec<ReleaseCandidate>>, (StatusCode, String)> {
-    // Convert `"movie"` -> `Some(true)`, `"tv"` -> `Some(false)`, omitted -> `None`.
     let is_movie = match params.media_type.as_deref() {
         Some("movie") => Some(true),
         Some("tv") | Some("show") => Some(false),
@@ -1150,8 +1159,9 @@ async fn handle_list_available_qualities() -> Json<Vec<&'static str>> {
 async fn handle_list_profiles(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<QualityProfile>>, (StatusCode, String)> {
+    // Select `is_default` so each returned `QualityProfile` reflects whether it is the active default.
     let rows = sqlx::query_as::<_, QualityProfileRow>(
-        "SELECT id, name, upgrade_allowed, cutoff_quality FROM quality_profiles ORDER BY id ASC",
+        "SELECT id, name, upgrade_allowed, cutoff_quality, is_default FROM quality_profiles ORDER BY id ASC",
     )
     .fetch_all(&state.db)
     .await
@@ -1176,12 +1186,76 @@ async fn handle_list_profiles(
             id: row.id,
             name: row.name,
             upgrade_allowed: row.upgrade_allowed,
+            is_default: row.is_default,
             cutoff_quality: row.cutoff_quality,
             items,
         });
     }
 
     Ok(Json(profiles))
+}
+
+// GET /api/quality-profiles/default
+// Returns the ID of the quality profile with `is_default = 1`, or `null` if none is set.
+async fn handle_get_default_profile(
+    State(state): State<AppState>,
+) -> Result<Json<DefaultQualityProfileResponse>, (StatusCode, String)> {
+    let profile_id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM quality_profiles WHERE is_default = 1 LIMIT 1",
+    )
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(DefaultQualityProfileResponse { profile_id }))
+}
+
+// PUT /api/quality-profiles/default
+// Atomically marks the requested profile as default (`is_default = 1`) and clears `is_default`
+// on all other profiles inside a transaction.
+async fn handle_set_default_profile(
+    State(state): State<AppState>,
+    Json(payload): Json<SetDefaultQualityProfileRequest>,
+) -> Result<Json<DefaultQualityProfileResponse>, (StatusCode, String)> {
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM quality_profiles WHERE id = ? LIMIT 1",
+    )
+    .bind(payload.profile_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if exists.is_none() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!("Quality profile {} not found", payload.profile_id),
+        ));
+    }
+
+    sqlx::query("UPDATE quality_profiles SET is_default = 0")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    sqlx::query("UPDATE quality_profiles SET is_default = 1 WHERE id = ?")
+        .bind(payload.profile_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(DefaultQualityProfileResponse {
+        profile_id: Some(payload.profile_id),
+    }))
 }
 
 async fn handle_create_profile(

@@ -18,9 +18,9 @@ import {
   ChevronDown,
   ChevronUp,
   ListChecks,
-  // Icons for the collapsible mobile navigation menu and filter clear button
   Menu,
   X,
+  Heart,
 } from 'lucide-react';
 
 // ============================================================================
@@ -43,7 +43,7 @@ interface LibraryItem {
   title: string;
   year?: number;
   poster_path?: string;
-  overview?: string; //CLEANUP: updating library interface with new modal
+  overview?: string;
   status: string;
   root_folder?: string;
   quality_profile_id?: number | null;
@@ -108,6 +108,7 @@ interface QualityProfileItem {
 interface QualityProfile {
   id: number;
   name: string;
+  is_default?: boolean;
   upgrade_allowed: boolean;
   cutoff_quality: string;
   items: QualityProfileItem[];
@@ -320,9 +321,10 @@ function DiscoverMediaCard({
   ) => Promise<void>;
 }) {
   const isTv = item.media_type === 'tv';
+  const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
   const [expanded, setExpanded] = useState(false);
   const [profileId, setProfileId] = useState<number | null>(
-    profiles[0]?.id ?? null
+    defaultProfile?.id ?? null
   );
   const [availableSeasons, setAvailableSeasons] = useState<number[]>([
     1, 2, 3, 4, 5, 6, 7, 8,
@@ -340,10 +342,10 @@ function DiscoverMediaCard({
   }, [inLibrary]);
 
   useEffect(() => {
-    if (profileId === null && profiles[0]?.id != null) {
-      setProfileId(profiles[0].id);
+    if (defaultProfile?.id != null) {
+      setProfileId((prev) => prev ?? defaultProfile.id);
     }
-  }, [profiles, profileId]);
+  }, [defaultProfile?.id]);
 
   useEffect(() => {
     if (!isTv || !expanded || inLibrary) return;
@@ -454,6 +456,7 @@ function DiscoverMediaCard({
                       {profiles.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
+                          {p.is_default ? ' (Default)' : ''}
                         </option>
                       ))}
                     </select>
@@ -489,7 +492,6 @@ function DiscoverMediaCard({
                         Loading seasons...
                       </p>
                     ) : (
-                      /* 2 columns on mobile cards, 3 on sm+ screens so season labels fit cleanly */
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
                         {availableSeasons.map((num) => {
                           const checked = selectedSeasons.has(num);
@@ -795,6 +797,7 @@ function EditMediaModal({
                   {profiles.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
+                      {p.is_default ? ' (Default)' : ''}
                     </option>
                   ))}
                 </select>
@@ -864,7 +867,6 @@ function EditMediaModal({
 export default function App() {
   const [tab, setTab] = useState<Tab>('library');
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('vpn');
-  // Controls whether the mobile navigation drawer is expanded on narrow screens
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [vpn, setVpn] = useState<VpnStatus | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -890,7 +892,7 @@ export default function App() {
   // Library & top-nav scan state
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [editingMediaItem, setEditingMediaItem] = useState<LibraryItem | null>(null); //CLEANUP - adding new modal
+  const [editingMediaItem, setEditingMediaItem] = useState<LibraryItem | null>(null);
 
   // Client-side filter state for the Library tab
   const [librarySearch, setLibrarySearch] = useState('');
@@ -928,6 +930,7 @@ export default function App() {
   const [upgradeAllowed, setUpgradeAllowed] = useState(false);
   const [cutoffQuality, setCutoffQuality] = useState('WEBDL-1080p');
   const [profileItems, setProfileItems] = useState<QualityProfileItem[]>([]);
+  const [settingDefaultProfileId, setSettingDefaultProfileId] = useState<number | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -1018,13 +1021,13 @@ export default function App() {
         const list: QualityProfile[] = await pRes.json();
         setProfiles(list);
         if (list.length > 0 && editingProfileId === 'new') {
-          const first = list[0];
-          setEditingProfileId(first.id);
-          setProfileName(first.name);
-          setUpgradeAllowed(first.upgrade_allowed);
-          setCutoffQuality(first.cutoff_quality);
+          const initial = list.find((p) => p.is_default) ?? list[0];
+          setEditingProfileId(initial.id);
+          setProfileName(initial.name);
+          setUpgradeAllowed(initial.upgrade_allowed);
+          setCutoffQuality(initial.cutoff_quality);
 
-          const existingByName = new Map(first.items.map((i) => [i.quality, i]));
+          const existingByName = new Map(initial.items.map((i) => [i.quality, i]));
           setProfileItems(
             qs.map((q, idx) => {
               const found = existingByName.get(q);
@@ -1149,6 +1152,7 @@ export default function App() {
     seasons?: number[],
     qualityProfileId?: number | null
   ) => {
+    const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
     const res = await fetch('/api/requests', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1159,7 +1163,7 @@ export default function App() {
         year: item.year,
         overview: item.overview,
         poster_path: item.poster_path,
-        quality_profile_id: qualityProfileId ?? profiles[0]?.id ?? 1,
+        quality_profile_id: qualityProfileId ?? defaultProfile?.id ?? 1,
         ...(seasons ? { seasons } : {}),
       }),
     });
@@ -1180,8 +1184,8 @@ export default function App() {
     title: string,
     year?: number,
     mediaItemId?: number,
-    mediaType?: string, // e.g., "movie" or "tv" from the selected library/request item
-    imdbId?: number | null // optional IMDb ID when available
+    mediaType?: string,
+    imdbId?: number | null
   ) => {
     const q = year ? `${title} ${year}` : title;
     setReleaseModalTitle(q);
@@ -1191,7 +1195,6 @@ export default function App() {
     setSearchingReleases(true);
 
     try {
-      // Build query params cleanly so `media_type` and `imdb_id` are included when available.
       const params = new URLSearchParams({ q });
       if (mediaType) {
         params.set('media_type', mediaType);
@@ -1260,7 +1263,6 @@ export default function App() {
     }
   };
 
-  // Confirms before deleting a media item and all associated files via DELETE /api/library/:id
   const handleDeleteLibraryItem = async (
     e: React.MouseEvent<HTMLButtonElement>,
     item: LibraryItem
@@ -1414,6 +1416,44 @@ export default function App() {
     }
   };
 
+  // Sends PUT /api/quality-profiles/default with { profile_id } to match
+  // the Axum route and `SetDefaultQualityProfileRequest` struct in Rust.
+  const handleSetDefaultProfile = async (
+    e: React.MouseEvent<HTMLButtonElement>,
+    profile: QualityProfile
+  ) => {
+    e.stopPropagation();
+    if (profile.is_default || settingDefaultProfileId !== null) return;
+
+    const prevProfiles = profiles;
+    setSettingDefaultProfileId(profile.id);
+    // Optimistically mark only the clicked profile as default in UI state.
+    setProfiles((cur) =>
+      cur.map((p) => ({ ...p, is_default: p.id === profile.id }))
+    );
+
+    try {
+      const res = await fetch('/api/quality-profiles/default', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile_id: profile.id }),
+      });
+      if (res.ok) {
+        await fetchQualitiesAndProfiles();
+        notify(`Set "${profile.name}" as default quality profile`);
+      } else {
+        // Roll back the optimistic UI update if the server rejected the request.
+        setProfiles(prevProfiles);
+        notify(`Failed to set default profile: ${await res.text()}`);
+      }
+    } catch {
+      setProfiles(prevProfiles);
+      notify('Failed to set default profile');
+    } finally {
+      setSettingDefaultProfileId(null);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profileName.trim()) {
@@ -1421,8 +1461,14 @@ export default function App() {
       return;
     }
 
+    const currentProfile =
+      editingProfileId !== 'new'
+        ? profiles.find((p) => p.id === editingProfileId)
+        : undefined;
+
     const payload = {
       name: profileName.trim(),
+      is_default: currentProfile?.is_default ?? false,
       upgrade_allowed: upgradeAllowed,
       cutoff_quality: cutoffQuality,
       items: profileItems,
@@ -1461,12 +1507,10 @@ export default function App() {
       : 'VPN DISCONNECTED (KILL SWITCH)'
     : 'VPN Off';
 
-  // Unique status values pulled straight from the current library items
   const availableStatuses = Array.from(
     new Set(library.map((item) => item.status).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
 
-  // Reset status filter if the selected status no longer exists in the library
   useEffect(() => {
     if (
       libraryStatusFilter !== 'all' &&
@@ -1476,7 +1520,6 @@ export default function App() {
     }
   }, [availableStatuses, libraryStatusFilter]);
 
-  // Derived filtered list for the Library tab
   const filteredLibrary = library.filter((item) => {
     const matchesType =
       libraryTypeFilter === 'all' || item.media_type === libraryTypeFilter;
@@ -1503,14 +1546,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-clip">
-      {/* Full-width bottom toast on mobile; anchored bottom-right on desktop */}
       {toast && (
         <div className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-5 sm:right-5 z-50 bg-indigo-600 text-white px-4 py-3 rounded-lg shadow-xl text-sm font-medium text-center sm:text-left">
           {toast}
         </div>
       )}
 
-      {/* Top Navigation Bar: single row on md+, compact bar + collapsible menu below md */}
+      {/* Top Navigation Bar */}
       <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-6">
@@ -1523,8 +1565,6 @@ export default function App() {
               />
               Hook
             </span>
-
-            {/* Desktop tab navigation */}
             <nav className="hidden md:flex gap-1">
               {TABS.map((t) => (
                 <button
@@ -1549,7 +1589,6 @@ export default function App() {
             </nav>
           </div>
 
-          {/* Desktop scan actions + VPN pill */}
           <div className="hidden md:flex items-center gap-2.5">
             <button
               type="button"
@@ -1592,7 +1631,6 @@ export default function App() {
             </button>
           </div>
 
-          {/* Mobile compact VPN status + menu toggle */}
           <div className="flex md:hidden items-center gap-2">
             <button
               type="button"
@@ -1634,7 +1672,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Collapsible mobile drawer with tabs and scan actions */}
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-slate-800 bg-slate-900 px-4 pt-3 pb-4 space-y-3 shadow-2xl">
             <nav className="grid grid-cols-2 gap-2">
@@ -1749,10 +1786,8 @@ export default function App() {
         {/* ---------------- LIBRARY ---------------- */}
         {tab === 'library' && (
           <div className="space-y-5">
-            {/* Subtle single-row filter bar (stacks neatly on mobile) */}
             {library.length > 0 && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/60 border border-slate-800/80 p-2.5 rounded-xl">
-                {/* Media type segmented pills with live counts */}
                 <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800/80 self-start sm:self-auto">
                   <button
                     type="button"
@@ -1789,7 +1824,6 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Title filter input + dynamic status dropdown */}
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <div className="relative flex-1 sm:w-48">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500" />
@@ -1831,7 +1865,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Empty / No-Match States */}
             {library.length === 0 ? (
               <div className="text-center py-16 text-slate-500 text-sm">
                 Your library is empty. Search on Discover or click Scan Library.
@@ -1870,7 +1903,6 @@ export default function App() {
                       key={item.id}
                       className="group relative bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden flex flex-col justify-between transition"
                     >
-                      {/* Always visible on touch/mobile; hover-revealed on md+ desktop */}
                       <button
                         type="button"
                         onClick={() => setEditingMediaItem(item)}
@@ -2114,7 +2146,7 @@ export default function App() {
               </form>
             )}
 
-            {/* Settings -> Indexers (locked down: Add Indexer form + Edit/Delete buttons disabled) */}
+            {/* Settings -> Indexers */}
             {settingsSection === 'indexers' && (
               <div className="space-y-6">
                 <form
@@ -2225,7 +2257,6 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Locked Edit & Delete controls */}
                       <div className="flex items-center justify-end gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -2263,30 +2294,65 @@ export default function App() {
                     </h3>
                   </div>
 
-                  {profiles.map((p) => (
-                    <div
-                      key={p.id}
-                      className={`p-3.5 rounded-xl border transition flex items-center justify-between gap-2 ${
-                        editingProfileId === p.id
-                          ? 'bg-indigo-950/30 border-indigo-500'
-                          : 'bg-slate-900 border-slate-800'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => startEditingProfile(p)}
-                        className="text-left flex-1 min-w-0"
+                  {profiles.map((p) => {
+                    const isDefault = Boolean(p.is_default);
+                    const isSavingDefault = settingDefaultProfileId === p.id;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className={`p-3.5 rounded-xl border transition flex items-center justify-between gap-2 ${
+                          editingProfileId === p.id
+                            ? 'bg-indigo-950/30 border-indigo-500'
+                            : 'bg-slate-900 border-slate-800'
+                        }`}
                       >
-                        <div className="font-semibold text-sm truncate">
-                          {p.name}
-                        </div>
-                        <div className="text-xs text-slate-400">
-                          Cutoff: {p.cutoff_quality}{' '}
-                          {p.upgrade_allowed ? '• Upgrades On' : ''}
-                        </div>
-                      </button>
-                    </div>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() => startEditingProfile(p)}
+                          className="text-left flex-1 min-w-0"
+                        >
+                          <div className="font-semibold text-sm flex items-center gap-2 min-w-0">
+                            <span className="truncate">{p.name}</span>
+                            {isDefault && (
+                              <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-rose-950/80 border border-rose-800/80 text-rose-300 font-semibold">
+                                Default
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            Cutoff: {p.cutoff_quality}{' '}
+                            {p.upgrade_allowed ? '• Upgrades On' : ''}
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleSetDefaultProfile(e, p)}
+                          disabled={isDefault || isSavingDefault}
+                          title={
+                            isDefault
+                              ? `${p.name} is the default quality profile`
+                              : `Set ${p.name} as default quality profile`
+                          }
+                          aria-label={
+                            isDefault
+                              ? `${p.name} is the default quality profile`
+                              : `Set ${p.name} as default quality profile`
+                          }
+                          className={`p-2 rounded-lg border transition shrink-0 ${
+                            isDefault
+                              ? 'bg-rose-950/60 border-rose-800/80 text-rose-400 cursor-default'
+                              : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:text-rose-400 hover:border-rose-800/60 hover:bg-rose-950/30'
+                          }`}
+                        >
+                          <Heart
+                            className={`w-4 h-4 ${isDefault ? 'fill-current' : ''}`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <form
@@ -2340,7 +2406,6 @@ export default function App() {
                     Allow upgrading existing files until cutoff is reached
                   </label>
 
-                  {/* Horizontal scroll wrapper keeps narrow mobile screens from pushing the page wider */}
                   <div className="border border-slate-800 rounded-xl overflow-x-auto">
                     <table className="w-full min-w-[520px] text-left text-xs">
                       <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">

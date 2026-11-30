@@ -23,13 +23,13 @@ CREATE TABLE IF NOT EXISTS quality_profile_items (
 ALTER TABLE media_items ADD COLUMN quality_profile_id INTEGER REFERENCES quality_profiles(id) ON DELETE SET NULL;
 
 -- Seed default profiles: Any, SD, HD, SD/HD, 4k
-INSERT OR IGNORE INTO quality_profiles (name, upgrade_allowed, cutoff_quality)
+INSERT OR IGNORE INTO quality_profiles (name, upgrade_allowed, cutoff_quality, is_default)
 VALUES
-    ('Any',   1, 'Remux-2160p'),
-    ('SD',    1, 'Bluray-720p'),
-    ('HD',    1, 'Bluray-1080p'),
-    ('SD/HD', 1, 'Bluray-1080p'),
-    ('4k',    1, 'Remux-2160p');
+    ('Any',   1, 'Remux-2160p', 0),
+    ('SD',    1, 'Bluray-720p', 0),
+    ('HD',    1, 'Bluray-1080p', 1),
+    ('SD/HD', 1, 'Bluray-1080p', 0),
+    ('4k',    1, 'Remux-2160p', 0);
 
 -- Seed all 13 quality tiers for each profile
 INSERT INTO quality_profile_items (
