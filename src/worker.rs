@@ -81,7 +81,8 @@ pub async fn run_automated_wanted_search(
             db,
             http,
             &query,
-            profile.as_ref().map(|p| (p, true)),
+            profile.as_ref(),
+            Some(true),
             None,
         )
         .await?;
@@ -159,7 +160,8 @@ pub async fn run_automated_wanted_search(
             db,
             http,
             &season_query,
-            profile.as_ref().map(|p| (p, false)),
+            profile.as_ref(),
+            Some(false),
             season_group.imdb_id,
         )
         .await?;
@@ -266,7 +268,8 @@ pub async fn run_automated_wanted_search(
                 db,
                 http,
                 &ep_query,
-                profile.as_ref().map(|p| (p, false)),
+                profile.as_ref(),
+                Some(false),
                 season_group.imdb_id,
             )
             .await?;

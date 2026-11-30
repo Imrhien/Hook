@@ -600,7 +600,8 @@ pub async fn search_all_indexers_with_profile(
     db: &SqlitePool,
     http: &Client,
     query: &str,
-    profile: Option<(&QualityProfile, bool)>,
+    profile: Option<&QualityProfile>,
+    is_movie: Option<bool>,
     imdb_id: Option<i64>,
 ) -> anyhow::Result<Vec<ReleaseCandidate>> {
     let indexers = sqlx::query_as::<_, IndexerConfig>(
@@ -611,13 +612,18 @@ pub async fn search_all_indexers_with_profile(
 
     let mut all_releases = Vec::new();
 
-    let is_movie_search = profile.map(|(_, is_movie)| is_movie).unwrap_or(false);
-
     for indexer in indexers {
         let driver = indexer.driver.trim().to_lowercase();
 
         // EZTV only indexes TV shows, so skip it during movie searches.
-        if driver == "eztv" && is_movie_search {
+        if driver == "eztv" && is_movie == Some(true) {
+            eprintln!("[INDEXER] Skipping EZTV for movie query='{}'", query);
+            continue;
+        }
+
+        // YTS only indexes movies, so skip it during TV searches.
+        if driver == "yts" && is_movie == Some(false) {
+            eprintln!("[INDEXER] Skipping YTS for TV query='{}'", query);
             continue;
         }
 
@@ -643,14 +649,14 @@ pub async fn search_all_indexers_with_profile(
         }
     }
 
-    if let Some((prof, is_movie)) = profile {
-        // Cache episode counts per season so we only query `episodes` once per
-        // season number during a single search, even if there are many packs.
+    // Use `is_movie.unwrap_or(false)` when evaluating profile size limits below:
+    if let Some(prof) = profile {
+        let movie_flag = is_movie.unwrap_or(false);
         let mut season_counts: std::collections::HashMap<i64, Option<i64>> =
             std::collections::HashMap::new();
 
         for release in &mut all_releases {
-            let pack_ep_count = if !is_movie {
+            let pack_ep_count = if !movie_flag {
                 match parse_release_title(&release.title) {
                     ParsedMedia::SeasonPack {
                         series_title,
@@ -674,7 +680,7 @@ pub async fn search_all_indexers_with_profile(
                 None
             };
 
-            release.apply_profile_with_season_episodes(prof, is_movie, pack_ep_count);
+            release.apply_profile_with_season_episodes(prof, movie_flag, pack_ep_count);
         }
 
             // Debugging: show rejected results

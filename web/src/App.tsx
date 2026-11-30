@@ -18,6 +18,9 @@ import {
   ChevronDown,
   ChevronUp,
   ListChecks,
+  // Icons for the collapsible mobile navigation menu and filter clear button
+  Menu,
+  X,
 } from 'lucide-react';
 
 // ============================================================================
@@ -206,8 +209,8 @@ function ReleaseModal({
         );
 
   return (
-    <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[80vh] flex flex-col">
+    <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[85vh] sm:max-h-[80vh] flex flex-col">
         <div className="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-bold text-sm">Torrents for "{title}"</h3>
 
@@ -266,11 +269,13 @@ function ReleaseModal({
             filteredReleases.map((rel, i) => (
               <div
                 key={`${rel.download_url}-${i}`}
-                className="bg-slate-950 border border-slate-800 p-3 rounded-lg flex items-center justify-between gap-4"
+                className="bg-slate-950 border border-slate-800 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-medium truncate">{rel.title}</div>
-                  <div className="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-3">
+                  <div className="text-sm font-medium break-words sm:truncate">
+                    {rel.title}
+                  </div>
+                  <div className="text-xs text-slate-400 mt-1 flex flex-wrap gap-2.5 sm:gap-3">
                     <span className="text-indigo-400 font-semibold">
                       {rel.indexer_name}
                     </span>
@@ -286,7 +291,7 @@ function ReleaseModal({
                 <button
                   type="button"
                   onClick={() => onGrab(rel)}
-                  className="bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1"
+                  className="w-full sm:w-auto justify-center bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1"
                 >
                   <Download className="w-3.5 h-3.5" /> Grab
                 </button>
@@ -484,7 +489,8 @@ function DiscoverMediaCard({
                         Loading seasons...
                       </p>
                     ) : (
-                      <div className="grid grid-cols-3 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                      /* 2 columns on mobile cards, 3 on sm+ screens so season labels fit cleanly */
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
                         {availableSeasons.map((num) => {
                           const checked = selectedSeasons.has(num);
                           return (
@@ -729,19 +735,19 @@ function EditMediaModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
         className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
-          <div>
-            <h2 className="text-base font-bold">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-slate-800">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold truncate">
               Edit {item.title} {item.year ? `(${item.year})` : ''}
             </h2>
-            <p className="text-xs text-slate-400 uppercase mt-0.5">
+            <p className="text-xs text-slate-400 uppercase mt-0.5 truncate">
               {item.media_type}
               {item.current_quality ? ` • Current: ${item.current_quality}` : ''}
             </p>
@@ -749,14 +755,14 @@ function EditMediaModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 shrink-0"
           >
             Close
           </button>
         </div>
 
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-5 max-h-[80vh] overflow-y-auto">
-          <div className="sm:col-span-1">
+        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-3 gap-5 max-h-[80vh] overflow-y-auto">
+          <div className="sm:col-span-1 max-w-[180px] sm:max-w-none mx-auto sm:mx-0 w-full">
             <PosterImage posterPath={item.poster_path} title={item.title} />
           </div>
 
@@ -821,30 +827,30 @@ function EditMediaModal({
                 Delete Title
               </button>
 
-              <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const target = item;
-                      onClose();
-                      await onSearchReleases(target.title, target.year, target.id);
-                    }}
-                    className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    Manual Search
-                  </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = item;
+                    onClose();
+                    await onSearchReleases(target.title, target.year, target.id);
+                  }}
+                  className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  Manual Search
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-xs font-semibold transition"
-                  >
-                    Done
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-xs font-semibold transition"
+                >
+                  Done
+                </button>
               </div>
             </div>
+          </div>
         </div>
       </div>
     </div>
@@ -858,8 +864,16 @@ function EditMediaModal({
 export default function App() {
   const [tab, setTab] = useState<Tab>('library');
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('vpn');
+  // Controls whether the mobile navigation drawer is expanded on narrow screens
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [vpn, setVpn] = useState<VpnStatus | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Sync browser tab title with the active top-level tab (e.g., "Hook - Library")
+  useEffect(() => {
+    const tabLabel = tab.charAt(0).toUpperCase() + tab.slice(1);
+    document.title = `Hook - ${tabLabel}`;
+  }, [tab]);
 
   // Discover state
   const [query, setQuery] = useState('');
@@ -877,6 +891,11 @@ export default function App() {
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [scanning, setScanning] = useState(false);
   const [editingMediaItem, setEditingMediaItem] = useState<LibraryItem | null>(null); //CLEANUP - adding new modal
+
+  // Client-side filter state for the Library tab
+  const [librarySearch, setLibrarySearch] = useState('');
+  const [libraryTypeFilter, setLibraryTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
+  const [libraryStatusFilter, setLibraryStatusFilter] = useState<string>('all');
 
   // Indexers state
   const [indexers, setIndexers] = useState<Indexer[]>([]);
@@ -1160,7 +1179,9 @@ export default function App() {
   const handleSearchReleases = async (
     title: string,
     year?: number,
-    mediaItemId?: number
+    mediaItemId?: number,
+    mediaType?: string, // e.g., "movie" or "tv" from the selected library/request item
+    imdbId?: number | null // optional IMDb ID when available
   ) => {
     const q = year ? `${title} ${year}` : title;
     setReleaseModalTitle(q);
@@ -1170,7 +1191,16 @@ export default function App() {
     setSearchingReleases(true);
 
     try {
-      const res = await fetch(`/api/releases?q=${encodeURIComponent(q)}`);
+      // Build query params cleanly so `media_type` and `imdb_id` are included when available.
+      const params = new URLSearchParams({ q });
+      if (mediaType) {
+        params.set('media_type', mediaType);
+      }
+      if (imdbId) {
+        params.set('imdb_id', String(imdbId));
+      }
+
+      const res = await fetch(`/api/releases?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setReleases(Array.isArray(data) ? data : []);
@@ -1319,13 +1349,24 @@ export default function App() {
   const handleWgFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    setWgConfig(text);
-    const baseName = file.name.replace(/\.conf$/i, '');
-    if (baseName && vpnProvider === 'NordVPN') {
-      setVpnProvider(baseName);
+
+    try {
+      const rawText = await file.text();
+      const normalizedText = rawText.replace(/\r\n/g, '\n');
+      setWgConfig(normalizedText);
+
+      const baseName = file.name.replace(/\.conf$/i, '').trim();
+      if (baseName && vpnProvider === 'NordVPN') {
+        setVpnProvider(baseName);
+      }
+
+      notify(`Loaded WireGuard config from ${file.name}`);
+    } catch (err) {
+      console.error('Failed to read WireGuard config file:', err);
+      notify(`Could not read "${file.name}". Try pasting the contents directly.`);
+    } finally {
+      e.target.value = '';
     }
-    notify(`Loaded WireGuard config from ${file.name}`);
   };
 
   const handleSaveVpn = async (e: React.FormEvent) => {
@@ -1420,26 +1461,71 @@ export default function App() {
       : 'VPN DISCONNECTED (KILL SWITCH)'
     : 'VPN Off';
 
+  // Unique status values pulled straight from the current library items
+  const availableStatuses = Array.from(
+    new Set(library.map((item) => item.status).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  // Reset status filter if the selected status no longer exists in the library
+  useEffect(() => {
+    if (
+      libraryStatusFilter !== 'all' &&
+      !availableStatuses.includes(libraryStatusFilter)
+    ) {
+      setLibraryStatusFilter('all');
+    }
+  }, [availableStatuses, libraryStatusFilter]);
+
+  // Derived filtered list for the Library tab
+  const filteredLibrary = library.filter((item) => {
+    const matchesType =
+      libraryTypeFilter === 'all' || item.media_type === libraryTypeFilter;
+    const matchesStatus =
+      libraryStatusFilter === 'all' || item.status === libraryStatusFilter;
+    const matchesQuery =
+      !librarySearch.trim() ||
+      item.title.toLowerCase().includes(librarySearch.trim().toLowerCase());
+
+    return matchesType && matchesStatus && matchesQuery;
+  });
+
+  const hasActiveLibraryFilters =
+    libraryTypeFilter !== 'all' ||
+    libraryStatusFilter !== 'all' ||
+    librarySearch.trim() !== '';
+
+  const movieCount = library.filter((i) => i.media_type === 'movie').length;
+  const tvCount = library.filter((i) => i.media_type === 'tv').length;
+
   // ============================================================================
   // Render
   // ============================================================================
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-clip">
+      {/* Full-width bottom toast on mobile; anchored bottom-right on desktop */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-indigo-600 text-white px-4 py-3 rounded-lg shadow-xl text-sm font-medium">
+        <div className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-5 sm:right-5 z-50 bg-indigo-600 text-white px-4 py-3 rounded-lg shadow-xl text-sm font-medium text-center sm:text-left">
           {toast}
         </div>
       )}
 
-      {/* Top Navigation Bar with Wanted Scan & Scan Library buttons */}
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+      {/* Top Navigation Bar: single row on md+, compact bar + collapsible menu below md */}
+      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-6">
-            <span className="text-xl font-bold tracking-tight text-indigo-400">
-              🪝 Hook
+            <span className="text-xl font-bold tracking-tight text-indigo-400 shrink-0 flex items-center gap-2">
+              <img
+                src="/favicon.svg"
+                alt=""
+                aria-hidden="true"
+                className="w-6 h-6 object-contain"
+              />
+              Hook
             </span>
-            <nav className="flex gap-1">
+
+            {/* Desktop tab navigation */}
+            <nav className="hidden md:flex gap-1">
               {TABS.map((t) => (
                 <button
                   key={t}
@@ -1463,7 +1549,8 @@ export default function App() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          {/* Desktop scan actions + VPN pill */}
+          <div className="hidden md:flex items-center gap-2.5">
             <button
               type="button"
               onClick={handleRunWantedScan}
@@ -1504,14 +1591,121 @@ export default function App() {
               {vpnBadgeLabel}
             </button>
           </div>
+
+          {/* Mobile compact VPN status + menu toggle */}
+          <div className="flex md:hidden items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('settings');
+                setSettingsSection('vpn');
+                setMobileMenuOpen(false);
+              }}
+              aria-label={vpnBadgeLabel}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold border ${vpnBadgeClass}`}
+            >
+              {vpn?.enabled && vpn.connected ? (
+                <Shield className="w-3.5 h-3.5" />
+              ) : (
+                <ShieldAlert className="w-3.5 h-3.5" />
+              )}
+              <span className="max-w-[92px] truncate">
+                {vpn?.enabled
+                  ? vpn.connected
+                    ? 'VPN On'
+                    : 'Kill Switch'
+                  : 'VPN Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
+            >
+              {mobileMenuOpen ? (
+                <X className="w-5 h-5" />
+              ) : (
+                <Menu className="w-5 h-5" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Collapsible mobile drawer with tabs and scan actions */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-800 bg-slate-900 px-4 pt-3 pb-4 space-y-3 shadow-2xl">
+            <nav className="grid grid-cols-2 gap-2">
+              {TABS.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    setTab(t);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`px-3 py-2.5 rounded-lg text-sm font-medium capitalize transition flex items-center justify-center gap-1.5 ${
+                    tab === t
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  {t === 'settings' && <Settings className="w-4 h-4" />}
+                  {t}
+                  {t === 'downloads' && downloads.length > 0 && (
+                    <span className="ml-1 px-1.5 py-0.5 text-xs bg-indigo-500/30 rounded-full">
+                      {downloads.length}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleRunWantedScan();
+                }}
+                disabled={runningWantedScan}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 rounded-lg text-xs font-semibold text-slate-100 flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-indigo-300 ${runningWantedScan ? 'animate-spin' : ''}`}
+                />
+                {runningWantedScan ? 'Searching...' : 'Find Wanted'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleScanLibrary();
+                }}
+                disabled={scanning}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 rounded-lg text-xs font-semibold text-slate-100 flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-indigo-400 ${scanning ? 'animate-spin' : ''}`}
+                />
+                {scanning ? 'Scanning...' : 'Scan Library'}
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-8">
+      <main className="max-w-6xl mx-auto px-4 py-6 sm:py-8">
         {/* ---------------- DISCOVER ---------------- */}
         {tab === 'discover' && (
           <div>
-            <form onSubmit={handleSearch} className="flex gap-3 mb-8">
+            <form
+              onSubmit={handleSearch}
+              className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 mb-6 sm:mb-8"
+            >
               <div className="relative flex-1">
                 <Search className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
                 <input
@@ -1525,13 +1719,13 @@ export default function App() {
               <button
                 type="submit"
                 disabled={searching}
-                className="bg-indigo-600 hover:bg-indigo-500 px-6 py-2.5 rounded-lg font-medium transition"
+                className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 px-6 py-2.5 rounded-lg font-medium transition"
               >
                 {searching ? 'Searching...' : 'Search'}
               </button>
             </form>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-5">
               {searchResults.map((item) => {
                 const inLibrary = library.some(
                   (libItem) =>
@@ -1552,80 +1746,190 @@ export default function App() {
           </div>
         )}
 
-{/* ---------------- LIBRARY ---------------- */}
+        {/* ---------------- LIBRARY ---------------- */}
         {tab === 'library' && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-            {library.map((item) => {
-              const statusClass =
-                item.status === 'available'
-                  ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
-                  : item.status === 'partial'
-                  ? 'bg-amber-950 text-amber-400 border-amber-800'
-                  : 'bg-indigo-950 text-indigo-400 border-indigo-800';
-
-              return (
-                <div
-                  key={item.id}
-                  className="group relative bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden flex flex-col justify-between transition"
-                >
-                  {/* Hover edit button in the top-right corner */}
+          <div className="space-y-5">
+            {/* Subtle single-row filter bar (stacks neatly on mobile) */}
+            {library.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/60 border border-slate-800/80 p-2.5 rounded-xl">
+                {/* Media type segmented pills with live counts */}
+                <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800/80 self-start sm:self-auto">
                   <button
                     type="button"
-                    onClick={() => setEditingMediaItem(item)}
-                    title={`Edit ${item.title}`}
-                    aria-label={`Edit ${item.title}`}
-                    className="
-                      absolute top-2.5 right-2.5 z-10 p-2 rounded-lg
-                      bg-slate-950/85 border border-slate-700 text-slate-200
-                      opacity-0 group-hover:opacity-100 focus:opacity-100
-                      hover:bg-indigo-600 hover:border-indigo-500 hover:text-white
-                      transition-all duration-150
-                    "
+                    onClick={() => setLibraryTypeFilter('all')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                      libraryTypeFilter === 'all'
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
                   >
-                    <Pencil className="w-4 h-4" />
+                    All ({library.length})
                   </button>
-
-                  <div>
-                    <div className="relative">
-                      <PosterImage
-                        posterPath={item.poster_path}
-                        title={item.title}
-                      />
-                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-slate-950/80 backdrop-blur-sm border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-slate-200">
-                        {item.media_type}
-                      </span>
-                    </div>
-
-                    <div className="p-3">
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        {item.current_quality ? (
-                          <span
-                            title={`Current Quality: ${item.current_quality}`}
-                            className="-ml-px px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-slate-200 truncate"
-                          >
-                            {item.current_quality}
-                          </span>
-                        ) : (
-                          <span className="-ml-px px-1.5 py-0.5 rounded bg-slate-950/40 border border-slate-800/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            No File
-                          </span>
-                        )}
-
-                        <span
-                          className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold border ${statusClass}`}
-                        >
-                          {item.status}
-                        </span>
-                      </div>
-
-                        <h3 className="font-semibold text-sm line-clamp-1">
-                        {item.title}
-                        </h3>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLibraryTypeFilter('movie')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition ${
+                      libraryTypeFilter === 'movie'
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Film className="w-3 h-3" /> Movies ({movieCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLibraryTypeFilter('tv')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition ${
+                      libraryTypeFilter === 'tv'
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Tv className="w-3 h-3" /> TV ({tvCount})
+                  </button>
                 </div>
-              );
-            })}
+
+                {/* Title filter input + dynamic status dropdown */}
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:w-48">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500" />
+                    <input
+                      type="text"
+                      value={librarySearch}
+                      onChange={(e) => setLibrarySearch(e.target.value)}
+                      placeholder="Filter titles..."
+                      className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                    />
+                    {librarySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setLibrarySearch('')}
+                        aria-label="Clear title filter"
+                        className="absolute right-2 top-2 text-slate-500 hover:text-slate-300"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {availableStatuses.length > 0 && (
+                    <select
+                      value={libraryStatusFilter}
+                      onChange={(e) => setLibraryStatusFilter(e.target.value)}
+                      aria-label="Filter by status"
+                      className="bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 capitalize focus:outline-none shrink-0"
+                    >
+                      <option value="all">All Statuses</option>
+                      {availableStatuses.map((statusVal) => (
+                        <option key={statusVal} value={statusVal}>
+                          {statusVal}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Empty / No-Match States */}
+            {library.length === 0 ? (
+              <div className="text-center py-16 text-slate-500 text-sm">
+                Your library is empty. Search on Discover or click Scan Library.
+              </div>
+            ) : filteredLibrary.length === 0 ? (
+              <div className="text-center py-14 bg-slate-900/40 border border-slate-800/80 rounded-xl space-y-2">
+                <p className="text-sm text-slate-400">
+                  No titles match your current filters.
+                </p>
+                {hasActiveLibraryFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLibrarySearch('');
+                      setLibraryTypeFilter('all');
+                      setLibraryStatusFilter('all');
+                    }}
+                    className="text-xs text-indigo-400 hover:underline font-medium"
+                  >
+                    Reset filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-5">
+                {filteredLibrary.map((item) => {
+                  const statusClass =
+                    item.status === 'available'
+                      ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
+                      : item.status === 'partial'
+                      ? 'bg-amber-950 text-amber-400 border-amber-800'
+                      : 'bg-indigo-950 text-indigo-400 border-indigo-800';
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="group relative bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden flex flex-col justify-between transition"
+                    >
+                      {/* Always visible on touch/mobile; hover-revealed on md+ desktop */}
+                      <button
+                        type="button"
+                        onClick={() => setEditingMediaItem(item)}
+                        title={`Edit ${item.title}`}
+                        aria-label={`Edit ${item.title}`}
+                        className="
+                          absolute top-2.5 right-2.5 z-10 p-2 rounded-lg
+                          bg-slate-950/85 border border-slate-700 text-slate-200
+                          opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100
+                          hover:bg-indigo-600 hover:border-indigo-500 hover:text-white
+                          transition-all duration-150
+                        "
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+
+                      <div>
+                        <div className="relative">
+                          <PosterImage
+                            posterPath={item.poster_path}
+                            title={item.title}
+                          />
+                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-slate-950/80 backdrop-blur-sm border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-slate-200">
+                            {item.media_type}
+                          </span>
+                        </div>
+
+                        <div className="p-3">
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            {item.current_quality ? (
+                              <span
+                                title={`Current Quality: ${item.current_quality}`}
+                                className="-ml-px px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-slate-200 truncate"
+                              >
+                                {item.current_quality}
+                              </span>
+                            ) : (
+                              <span className="-ml-px px-1.5 py-0.5 rounded bg-slate-950/40 border border-slate-800/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                No File
+                              </span>
+                            )}
+
+                            <span
+                              className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold border ${statusClass}`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+
+                          <h3 className="font-semibold text-sm line-clamp-1">
+                            {item.title}
+                          </h3>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -1642,24 +1946,27 @@ export default function App() {
                 key={dl.id}
                 className="bg-slate-900 border border-slate-800 p-4 rounded-xl"
               >
-                <div className="flex items-center justify-between mb-2">
-                  <div className="font-medium text-sm truncate pr-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 mb-2">
+                  <div className="font-medium text-sm truncate">
                     {dl.name}
                   </div>
-                  <div className="flex items-center gap-4 text-xs text-slate-400 shrink-0">
+                  <div className="flex items-center justify-between sm:justify-end gap-4 text-xs text-slate-400 shrink-0">
                     <span>
                       {(dl.download_speed_bps / (1024 * 1024)).toFixed(2)} MB/s
                     </span>
-                    <span className="font-semibold text-indigo-400">
-                      {dl.progress_pct.toFixed(1)}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDownload(dl.id)}
-                      className="hover:text-rose-400"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold text-indigo-400">
+                        {dl.progress_pct.toFixed(1)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDownload(dl.id)}
+                        className="hover:text-rose-400 p-1"
+                        aria-label={`Remove ${dl.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
@@ -1684,7 +1991,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsSection('vpn')}
-                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition ${
                   settingsSection === 'vpn'
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -1695,7 +2002,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsSection('indexers')}
-                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition ${
                   settingsSection === 'indexers'
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -1706,7 +2013,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsSection('profiles')}
-                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition ${
                   settingsSection === 'profiles'
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -1717,7 +2024,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsSection('tmdb')}
-                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition ${
                   settingsSection === 'tmdb'
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -1731,11 +2038,11 @@ export default function App() {
             {settingsSection === 'vpn' && (
               <form
                 onSubmit={handleSaveVpn}
-                className="bg-slate-900 border border-slate-800 p-6 rounded-xl space-y-4"
+                className="bg-slate-900 border border-slate-800 p-4 sm:p-6 rounded-xl space-y-4"
               >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold flex items-center gap-2">
-                    <Shield className="w-5 h-5 text-indigo-400" /> Userspace WireGuard
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
+                    <Shield className="w-5 h-5 text-indigo-400 shrink-0" /> Userspace WireGuard
                     Tunnel & Kill Switch
                   </h2>
                   <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -1777,9 +2084,9 @@ export default function App() {
                       <span>Choose WireGuard .conf...</span>
                       <input
                         type="file"
-                        accept=".conf,text/plain"
+                        accept=".conf,.txt,text/plain,application/octet-stream,*/*"
                         onChange={handleWgFileUpload}
-                        className="hidden"
+                        className="sr-only"
                       />
                     </label>
                   </div>
@@ -1800,98 +2107,102 @@ export default function App() {
 
                 <button
                   type="submit"
-                  className="bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-lg text-sm font-semibold"
+                  className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-lg text-sm font-semibold"
                 >
                   Save & Apply Tunnel
                 </button>
               </form>
             )}
 
-            {/* Settings -> Indexers */}
+            {/* Settings -> Indexers (locked down: Add Indexer form + Edit/Delete buttons disabled) */}
             {settingsSection === 'indexers' && (
               <div className="space-y-6">
                 <form
-                  onSubmit={handleSaveIndexer}
-                  className="bg-slate-900 border border-slate-800 p-5 rounded-xl space-y-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSaveIndexer(e);
+                  }}
+                  aria-disabled="true"
+                  className="bg-slate-900/60 border border-slate-800/80 p-4 sm:p-5 rounded-xl space-y-4 opacity-50 select-none pointer-events-none"
                 >
                   <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-sm">
+                    <h3 className="font-bold text-sm text-slate-400">
                       {editingIndexerId !== null
                         ? `Edit Indexer #${editingIndexerId}`
                         : 'Add Indexer'}
                     </h3>
-                    {editingIndexerId !== null && (
-                      <button
-                        type="button"
-                        onClick={resetIndexerForm}
-                        className="text-xs text-slate-400 hover:text-white"
-                      >
-                        Cancel Edit
-                      </button>
-                    )}
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-400 font-medium">
+                      Locked
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <input
-                      type="text"
-                      required
-                      placeholder="Name (e.g. ApiBay)"
-                      value={idxName}
-                      onChange={(e) => setIdxName(e.target.value)}
-                      className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                    />
-                    <input
-                      type="url"
-                      required
-                      placeholder="URL (https://apibay.org)"
-                      value={idxUrl}
-                      onChange={(e) => setIdxUrl(e.target.value)}
-                      className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                    />
-                    <select
-                      value={idxDriver}
-                      onChange={(e) => setIdxDriver(e.target.value)}
-                      className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                    >
-                      <option value="apibay">Apibay (Movies & TV)</option>
-                      <option value="yts">YTS (Movies)</option>
-                      <option value="eztv">EZTV (TV Shows)</option>
-                    </select>
-                    <input
-                      type="password"
-                      placeholder="API Key (optional)"
-                      value={idxApiKey}
-                      onChange={(e) => setIdxApiKey(e.target.value)}
-                      className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <fieldset disabled className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <input
-                        type="checkbox"
-                        checked={idxEnabled}
-                        onChange={(e) => setIdxEnabled(e.target.checked)}
-                        className="rounded accent-indigo-600"
+                        type="text"
+                        disabled
+                        placeholder="Name (e.g. ApiBay)"
+                        value={idxName}
+                        onChange={(e) => setIdxName(e.target.value)}
+                        className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-500 cursor-not-allowed"
                       />
-                      Enabled for searches & Wanted scans
-                    </label>
+                      <input
+                        type="url"
+                        disabled
+                        placeholder="URL (https://apibay.org)"
+                        value={idxUrl}
+                        onChange={(e) => setIdxUrl(e.target.value)}
+                        className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-500 cursor-not-allowed"
+                      />
+                      <select
+                        disabled
+                        value={idxDriver}
+                        onChange={(e) => setIdxDriver(e.target.value)}
+                        className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-500 cursor-not-allowed"
+                      >
+                        <option value="apibay">Apibay (Movies & TV)</option>
+                        <option value="yts">YTS (Movies)</option>
+                        <option value="eztv">EZTV (TV Shows)</option>
+                      </select>
+                      <input
+                        type="password"
+                        disabled
+                        placeholder="API Key (optional)"
+                        value={idxApiKey}
+                        onChange={(e) => setIdxApiKey(e.target.value)}
+                        className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm font-mono text-slate-500 cursor-not-allowed"
+                      />
+                    </div>
 
-                    <button
-                      type="submit"
-                      className="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5"
-                    >
-                      <Plus className="w-4 h-4" />
-                      {editingIndexerId !== null ? 'Save Changes' : 'Add Indexer'}
-                    </button>
-                  </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                      <label className="flex items-center gap-2 text-xs text-slate-500 cursor-not-allowed">
+                        <input
+                          type="checkbox"
+                          disabled
+                          checked={idxEnabled}
+                          onChange={(e) => setIdxEnabled(e.target.checked)}
+                          className="rounded accent-slate-600 cursor-not-allowed"
+                        />
+                        Enabled for searches & Wanted scans
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled
+                        className="w-full sm:w-auto bg-slate-800 text-slate-500 border border-slate-700 px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 cursor-not-allowed"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editingIndexerId !== null ? 'Save Changes' : 'Add Indexer'}
+                      </button>
+                    </div>
+                  </fieldset>
                 </form>
 
                 <div className="space-y-3">
                   {indexers.map((idx) => (
                     <div
                       key={idx.id}
-                      className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex items-center justify-between gap-4"
+                      className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <Server className="w-5 h-5 text-indigo-400 shrink-0" />
@@ -1899,7 +2210,7 @@ export default function App() {
                           <div className="font-semibold text-sm flex items-center gap-2">
                             <span className="truncate">{idx.name}</span>
                             {!idx.enabled && (
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 shrink-0">
                                 Disabled
                               </span>
                             )}
@@ -1914,19 +2225,24 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Locked Edit & Delete controls */}
+                      <div className="flex items-center justify-end gap-1.5 shrink-0">
                         <button
                           type="button"
+                          disabled
                           onClick={() => startEditingIndexer(idx)}
-                          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200"
+                          title="Indexer editing is locked"
+                          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-800/50 border border-slate-800 text-slate-500 opacity-50 cursor-not-allowed"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
+                          disabled
                           onClick={() => handleDeleteIndexer(idx.id)}
-                          className="text-slate-400 hover:text-rose-400 p-2"
-                          title="Delete indexer"
+                          title="Indexer deletion is locked"
+                          aria-label={`Delete ${idx.name} (locked)`}
+                          className="text-slate-600 p-2 opacity-50 cursor-not-allowed"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1975,7 +2291,7 @@ export default function App() {
 
                 <form
                   onSubmit={handleSaveProfile}
-                  className="lg:col-span-2 bg-slate-900 border border-slate-800 p-5 rounded-xl space-y-4"
+                  className="lg:col-span-2 bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-xl space-y-4 min-w-0"
                 >
                   <h3 className="font-bold text-base">
                     {editingProfileId === 'new'
@@ -2024,14 +2340,16 @@ export default function App() {
                     Allow upgrading existing files until cutoff is reached
                   </label>
 
-                  <div className="border border-slate-800 rounded-xl overflow-hidden">
-                    <table className="w-full text-left text-xs">
+                  {/* Horizontal scroll wrapper keeps narrow mobile screens from pushing the page wider */}
+                  <div className="border border-slate-800 rounded-xl overflow-x-auto">
+                    <table className="w-full min-w-[520px] text-left text-xs">
                       <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
                         <tr>
                           <th className="py-2 px-3">Allowed</th>
                           <th className="py-2 px-3">Quality</th>
                           <th className="py-2 px-3">Rank</th>
                           <th className="py-2 px-3">Max Movie (MB)</th>
+                          <th className="py-2 px-3">Max Episode (MB)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800">
@@ -2073,6 +2391,7 @@ export default function App() {
                             <td className="py-2 px-3">
                               <input
                                 type="number"
+                                min={0}
                                 placeholder="Any"
                                 value={item.max_movie_size_mb ?? ''}
                                 onChange={(e) => {
@@ -2090,13 +2409,34 @@ export default function App() {
                                 className="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1"
                               />
                             </td>
+                            <td className="py-2 px-3">
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Any"
+                                value={item.max_episode_size_mb ?? ''}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                    ? Number(e.target.value)
+                                    : null;
+                                  setProfileItems((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? { ...row, max_episode_size_mb: val }
+                                        : row
+                                    )
+                                  );
+                                }}
+                                className="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1"
+                              />
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
 
-                  <div className="flex justify-end gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
                     {editingProfileId !== 'new' && (
                       <button
                         type="button"
@@ -2123,10 +2463,10 @@ export default function App() {
             {settingsSection === 'tmdb' && (
               <form
                 onSubmit={handleSaveTmdbKey}
-                className="bg-slate-900 border border-slate-800 p-6 rounded-xl space-y-4 max-w-2xl"
+                className="bg-slate-900 border border-slate-800 p-4 sm:p-6 rounded-xl space-y-4 max-w-2xl"
               >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
                     <KeyRound className="w-5 h-5 text-indigo-400" /> TMDB API Key
                   </h2>
                   {tmdbStatus && (
@@ -2171,7 +2511,7 @@ export default function App() {
                 <button
                   type="submit"
                   disabled={savingTmdb}
-                  className="bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-60"
+                  className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-60"
                 >
                   {savingTmdb ? 'Saving...' : 'Save TMDB Key'}
                 </button>
@@ -2197,15 +2537,15 @@ export default function App() {
       />
 
       <EditMediaModal
-          item={library.find((m) => m.id === editingMediaItem?.id) ?? null}
-          profiles={profiles}
-          notify={notify}
-          onRefreshLibrary={fetchLibrary}
-          onChangeProfile={handleChangeLibraryProfile}
-          onDeleteItem={handleDeleteLibraryItem}
-          onSearchReleases={handleSearchReleases}
-          onClose={() => setEditingMediaItem(null)}
-        />
+        item={library.find((m) => m.id === editingMediaItem?.id) ?? null}
+        profiles={profiles}
+        notify={notify}
+        onRefreshLibrary={fetchLibrary}
+        onChangeProfile={handleChangeLibraryProfile}
+        onDeleteItem={handleDeleteLibraryItem}
+        onSearchReleases={handleSearchReleases}
+        onClose={() => setEditingMediaItem(null)}
+      />
     </div>
   );
 }

@@ -65,6 +65,8 @@ struct SearchQuery {
     q: String,
     #[serde(default)]
     imdb_id: Option<i64>,
+    #[serde(default)]
+    media_type: Option<String>, // "movie" or "tv" from the frontend search modal
 }
 
 #[derive(Deserialize)]
@@ -496,7 +498,6 @@ async fn handle_scan(
     }))
 }
 
-//CLEANUP: added Overview
 async fn handle_library(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<LibraryItem>>, (StatusCode, String)> {
@@ -1008,11 +1009,19 @@ async fn handle_search_releases(
     State(state): State<AppState>,
     Query(params): Query<SearchQuery>,
 ) -> Result<Json<Vec<ReleaseCandidate>>, (StatusCode, String)> {
+    // Convert `"movie"` -> `Some(true)`, `"tv"` -> `Some(false)`, omitted -> `None`.
+    let is_movie = match params.media_type.as_deref() {
+        Some("movie") => Some(true),
+        Some("tv") | Some("show") => Some(false),
+        _ => None,
+    };
+
     let releases = search_all_indexers_with_profile(
         &state.db,
         &state.http,
         &params.q,
         None,
+        is_movie,
         params.imdb_id,
     )
     .await
