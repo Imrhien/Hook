@@ -116,7 +116,7 @@ pub struct LibraryItem {
     pub status: String,
     pub root_folder: Option<String>,
     pub quality_profile_id: Option<i64>,
-    pub current_quality: Option<String>, //CLEANUP: adding for display on library card
+    pub current_quality: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]
@@ -224,7 +224,6 @@ pub fn router() -> Router<AppState> {
         .route("/settings/tmdb", get(handle_get_tmdb_settings).post(handle_update_tmdb_settings))
         .route("/qualities", get(handle_list_available_qualities))
         .route("/quality-profiles", get(handle_list_profiles).post(handle_create_profile))
-        // Static `/quality-profiles/default` route registers GET and PUT for the active default profile.
         .route("/quality-profiles/default", get(handle_get_default_profile).put(handle_set_default_profile),)
         .route("/quality-profiles/:id", put(handle_update_profile).delete(handle_delete_profile))
 }
@@ -1353,6 +1352,11 @@ async fn handle_update_profile(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // CLEANUP
+    if let Err(e) = crate::worker::refresh_upgrade_statuses(&state.db).await {
+    eprintln!("[API] Failed to refresh upgrade statuses after profile change: {e:#}");
+    }
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1386,6 +1390,11 @@ async fn handle_assign_media_profile(
         .execute(&state.db)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // CLEANUP
+    if let Err(e) = crate::worker::refresh_upgrade_statuses(&state.db).await {
+        eprintln!("[API] Failed to refresh upgrade statuses after profile change: {e:#}");
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }

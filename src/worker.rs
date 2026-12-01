@@ -1,5 +1,6 @@
 use reqwest::Client;
 use sqlx::SqlitePool;
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,14 +9,18 @@ use tokio::sync::RwLock;
 
 use crate::downloaders::{DownloadClient, DownloadStatus};
 use crate::indexers::{search_all_indexers_with_profile, ReleaseCandidate};
-use crate::models::{QualityProfile, QualityProfileItem, Quality};
-use crate::parser::{parse_quality, parse_release_title, scan_directory, ParsedMedia, ScanSummary};
+use crate::models::{Quality, QualityProfile, QualityProfileItem};
+use crate::parser::{
+    is_cam_or_low_quality_release, needs_quality_upgrade, parse_quality, parse_release_title,
+    scan_directory, ParsedMedia,
+};
 
 // Video and subtitle extensions to import into the library destination folder.
 const VIDEO_EXTENSIONS: [&str; 6] = ["mkv", "mp4", "avi", "mov", "m4v", "webm"];
 const SUBTITLE_EXTENSIONS: [&str; 7] = ["srt", "ass", "ssa", "sub", "idx", "vtt", "sup"];
 
-/// Searches indexers for Wanted movies and missing monitored TV episodes.
+/// Searches indexers for Wanted movies (including eligible upgrades) and
+/// officially released missing/upgrade monitored TV episodes.
 /// For TV shows, tries a Season Pack first and falls back to individual episodes.
 pub async fn run_automated_wanted_search(
     db: &SqlitePool,
@@ -50,14 +55,21 @@ pub async fn run_automated_wanted_search(
     .await?;
 
     // =========================================================================
-    // 1. Wanted Movies
+    // Refresh 'upgrade' status on available movies & episodes whose current
+    // quality is below the assigned quality profile's cutoff (when upgrades
+    // are allowed on that profile).
+    // =========================================================================
+    refresh_upgrade_statuses(db).await?;
+
+    // =========================================================================
+    // 1. Wanted Movies ('requested' or 'upgrade', officially released only)
     // =========================================================================
     let wanted_movies = sqlx::query_as::<_, WantedMovieRecord>(
         r#"
-        SELECT id, tmdb_id, title, year, quality_profile_id
+        SELECT id, tmdb_id, title, year, status, current_quality, quality_profile_id
         FROM media_items
         WHERE media_type = 'movie'
-          AND status = 'requested'
+          AND status IN ('requested', 'upgrade')
           AND id NOT IN (
               SELECT DISTINCT media_item_id
               FROM downloads
@@ -69,6 +81,14 @@ pub async fn run_automated_wanted_search(
     .await?;
 
     for movie in wanted_movies {
+        if !is_movie_released(db, movie.year).await? {
+            println!(
+                "[WORKER] Skipping unreleased movie '{}' (year={:?})",
+                movie.title, movie.year
+            );
+            continue;
+        }
+
         let query = match movie.year {
             Some(year) => format!("{} {}", movie.title, year),
             None => movie.title.clone(),
@@ -87,7 +107,22 @@ pub async fn run_automated_wanted_search(
         )
         .await?;
 
-        if let Some(best_release) = releases.into_iter().next() {
+        let eligible_release = releases.into_iter().find(|r| {
+            if is_cam_or_low_quality_release(&r.title) {
+                return false;
+            }
+            if movie.status == "upgrade" {
+                is_strictly_better_than_current(
+                    r,
+                    movie.current_quality.as_deref(),
+                    profile.as_ref(),
+                )
+            } else {
+                true
+            }
+        });
+
+        if let Some(best_release) = eligible_release {
             if has_active_download_title(db, Some(movie.id), None, &best_release.title).await? {
                 println!(
                     "[WORKER] -> Skipping already-active release '{}' for movie '{}'",
@@ -97,8 +132,8 @@ pub async fn run_automated_wanted_search(
             }
 
             println!(
-                "[WORKER] -> Found movie match: {} [{}]",
-                best_release.title, best_release.quality_name
+                "[WORKER] -> Found movie match ({}): {} [{}]",
+                movie.status, best_release.title, best_release.quality_name
             );
 
             queue_download_and_update_status(
@@ -120,6 +155,7 @@ pub async fn run_automated_wanted_search(
 
     // =========================================================================
     // 2. Wanted TV Shows (Season Pack first -> Individual Episode fallback)
+    //    Only considers officially aired episodes (air_date <= today).
     // =========================================================================
     // Include `m.imdb_id` so the column order matches `WantedSeasonSummary`:
     // (media_item_id, series_title, imdb_id, season_number, quality_profile_id).
@@ -130,8 +166,11 @@ pub async fn run_automated_wanted_search(
         FROM episodes e
         JOIN media_items m ON m.id = e.media_item_id
         WHERE e.monitored = 1
-          AND e.status = 'missing'
+          AND e.status IN ('missing', 'upgrade')
           AND e.season_number > 0
+          AND e.air_date IS NOT NULL
+          AND TRIM(e.air_date) != ''
+          AND date(e.air_date) <= date('now')
           AND e.id NOT IN (
               SELECT DISTINCT episode_id
               FROM downloads
@@ -167,10 +206,11 @@ pub async fn run_automated_wanted_search(
         .await?;
 
         let best_season_pack = season_releases.into_iter().find(|r| {
-            matches!(
-                parse_release_title(&r.title),
-                ParsedMedia::SeasonPack { season, .. } if season == season_group.season_number
-            )
+            !is_cam_or_low_quality_release(&r.title)
+                && matches!(
+                    parse_release_title(&r.title),
+                    ParsedMedia::SeasonPack { season, .. } if season == season_group.season_number
+                )
         });
 
         if let Some(pack) = best_season_pack {
@@ -211,7 +251,13 @@ pub async fn run_automated_wanted_search(
                         r#"
                         UPDATE episodes
                         SET status = 'queued'
-                        WHERE media_item_id = ? AND season_number = ? AND monitored = 1 AND status = 'missing'
+                        WHERE media_item_id = ?
+                          AND season_number = ?
+                          AND monitored = 1
+                          AND status IN ('missing', 'upgrade')
+                          AND air_date IS NOT NULL
+                          AND TRIM(air_date) != ''
+                          AND date(e.air_date) <= date('now')
                         "#,
                     )
                     .bind(season_group.media_item_id)
@@ -230,7 +276,7 @@ pub async fn run_automated_wanted_search(
             }
         }
 
-        // Strategy B: Fallback to individual missing episodes in this season
+        // Strategy B: Fallback to individual released missing/upgrade episodes in this season
         println!(
             "[WORKER] No season pack found for {}, falling back to individual episodes.",
             season_query
@@ -238,12 +284,15 @@ pub async fn run_automated_wanted_search(
 
         let missing_episodes = sqlx::query_as::<_, WantedEpisodeRecord>(
             r#"
-            SELECT id AS episode_id, season_number, episode_number
+            SELECT id AS episode_id, season_number, episode_number, status, file_path
             FROM episodes
             WHERE media_item_id = ?
               AND season_number = ?
               AND monitored = 1
-              AND status = 'missing'
+              AND status IN ('missing', 'upgrade')
+              AND air_date IS NOT NULL
+              AND TRIM(air_date) != ''
+              AND date(air_date) <= date('now')
               AND id NOT IN (
                   SELECT DISTINCT episode_id
                   FROM downloads
@@ -274,13 +323,33 @@ pub async fn run_automated_wanted_search(
             )
             .await?;
 
+            let existing_ep_quality: Option<String> = ep
+                .file_path
+                .as_deref()
+                .map(|p| parse_quality(p).as_str().to_string());
+
             let best_ep_release = ep_releases.into_iter().find(|r| {
-                matches!(
+                if is_cam_or_low_quality_release(&r.title) {
+                    return false;
+                }
+                let is_right_ep = matches!(
                     parse_release_title(&r.title),
                     ParsedMedia::Episode {
                         season, episode, ..
                     } if season == ep.season_number && episode == ep.episode_number
-                )
+                );
+                if !is_right_ep {
+                    return false;
+                }
+                if ep.status == "upgrade" {
+                    is_strictly_better_than_current(
+                        r,
+                        existing_ep_quality.as_deref(),
+                        profile.as_ref(),
+                    )
+                } else {
+                    true
+                }
             });
 
             if let Some(best_ep) = best_ep_release {
@@ -300,8 +369,8 @@ pub async fn run_automated_wanted_search(
                 }
 
                 println!(
-                    "[WORKER] -> Found episode match: {} [{}]",
-                    best_ep.title, best_ep.quality_name
+                    "[WORKER] -> Found episode match ({}): {} [{}]",
+                    ep.status, best_ep.title, best_ep.quality_name
                 );
 
                 // Only mark the episode `queued` and insert into `downloads` if
@@ -341,12 +410,30 @@ pub async fn run_automated_wanted_search(
 // ============================================================================
 
 #[derive(sqlx::FromRow)]
+struct MovieUpgradeCheckRow {
+    id: i64,
+    status: String,
+    current_quality: Option<String>,
+    quality_profile_id: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+struct EpisodeUpgradeCheckRow {
+    id: i64,
+    status: String,
+    file_path: Option<String>,
+    quality_profile_id: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
 struct WantedMovieRecord {
     id: i64,
     #[allow(dead_code)]
     tmdb_id: i64,
     title: String,
     year: Option<i32>,
+    status: String,
+    current_quality: Option<String>,
     quality_profile_id: Option<i64>,
 }
 
@@ -364,6 +451,8 @@ struct WantedEpisodeRecord {
     episode_id: i64,
     season_number: i32,
     episode_number: i32,
+    status: String,
+    file_path: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -373,6 +462,166 @@ struct QualityProfileHeaderRow {
     upgrade_allowed: bool,
     cutoff_quality: String,
     is_default: bool,
+}
+
+/// Evaluates `available` / `upgrade` movies and monitored episodes against their
+/// assigned `QualityProfile`. Sets `status = 'upgrade'` when `upgrade_allowed`
+/// is true and the existing quality is below `cutoff_quality`.
+pub async fn refresh_upgrade_statuses(db: &SqlitePool) -> anyhow::Result<()> {
+    let mut profile_cache: HashMap<Option<i64>, Option<QualityProfile>> = HashMap::new();
+
+    // 1. Movies
+    let movies: Vec<MovieUpgradeCheckRow> = sqlx::query_as(
+        r#"
+        SELECT id, status, current_quality, quality_profile_id
+        FROM media_items
+        WHERE media_type = 'movie'
+          AND status IN ('available', 'upgrade')
+        "#,
+    )
+    .fetch_all(db)
+    .await?;
+
+    for m in movies {
+        let profile = if let Some(cached) = profile_cache.get(&m.quality_profile_id) {
+            cached.clone()
+        } else {
+            let loaded = load_quality_profile_for_media(db, m.quality_profile_id).await?;
+            profile_cache.insert(m.quality_profile_id, loaded.clone());
+            loaded
+        };
+
+        let should_upgrade = profile.as_ref().is_some_and(|p| {
+            needs_quality_upgrade(
+                m.current_quality.as_deref(),
+                p.upgrade_allowed,
+                &p.cutoff_quality,
+                &p.items,
+            )
+        });
+
+        if should_upgrade && m.status != "upgrade" {
+            sqlx::query("UPDATE media_items SET status = 'upgrade' WHERE id = ?")
+                .bind(m.id)
+                .execute(db)
+                .await?;
+        } else if !should_upgrade && m.status == "upgrade" {
+            sqlx::query("UPDATE media_items SET status = 'available' WHERE id = ?")
+                .bind(m.id)
+                .execute(db)
+                .await?;
+        }
+    }
+
+    // 2. Monitored TV Episodes
+    let episodes: Vec<EpisodeUpgradeCheckRow> = sqlx::query_as(
+        r#"
+        SELECT e.id, e.status, e.file_path, m.quality_profile_id
+        FROM episodes e
+        JOIN media_items m ON m.id = e.media_item_id
+        WHERE e.monitored = 1
+          AND e.season_number > 0
+          AND e.status IN ('available', 'upgrade')
+        "#,
+    )
+    .fetch_all(db)
+    .await?;
+
+    for ep in episodes {
+        let profile = if let Some(cached) = profile_cache.get(&ep.quality_profile_id) {
+            cached.clone()
+        } else {
+            let loaded = load_quality_profile_for_media(db, ep.quality_profile_id).await?;
+            profile_cache.insert(ep.quality_profile_id, loaded.clone());
+            loaded
+        };
+
+        let detected_quality = ep
+            .file_path
+            .as_deref()
+            .map(|p| parse_quality(p).as_str().to_string());
+
+        let should_upgrade = profile.as_ref().is_some_and(|p| {
+            needs_quality_upgrade(
+                detected_quality.as_deref(),
+                p.upgrade_allowed,
+                &p.cutoff_quality,
+                &p.items,
+            )
+        });
+
+        if should_upgrade && ep.status != "upgrade" {
+            sqlx::query("UPDATE episodes SET status = 'upgrade' WHERE id = ?")
+                .bind(ep.id)
+                .execute(db)
+                .await?;
+        } else if !should_upgrade && ep.status == "upgrade" {
+            sqlx::query("UPDATE episodes SET status = 'available' WHERE id = ?")
+                .bind(ep.id)
+                .execute(db)
+                .await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Checks whether a movie's release year has arrived (`year <= current_year` or `None`).
+async fn is_movie_released(db: &SqlitePool, year: Option<i32>) -> anyhow::Result<bool> {
+    let Some(movie_year) = year else {
+        return Ok(true);
+    };
+
+    let current_year_str: String = sqlx::query_scalar("SELECT strftime('%Y', 'now')")
+        .fetch_one(db)
+        .await?;
+
+    let current_year: i32 = current_year_str.parse().unwrap_or(movie_year);
+    Ok(movie_year <= current_year)
+}
+
+/// Verifies that a candidate release is strictly higher quality rank than `current_quality`
+/// within the assigned `QualityProfile` (or falls back to comparing quality tier scores).
+fn is_strictly_better_than_current(
+    candidate: &ReleaseCandidate,
+    current_quality: Option<&str>,
+    profile: Option<&QualityProfile>,
+) -> bool {
+    let Some(curr) = current_quality.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+
+    if curr.eq_ignore_ascii_case("Unknown") || is_cam_or_low_quality_release(curr) {
+        return true;
+    }
+
+    if let Some(prof) = profile {
+        let curr_rank = prof.items.iter().find(|i| i.quality == curr).map(|i| i.rank);
+        let cand_rank = prof
+            .items
+            .iter()
+            .find(|i| i.quality == candidate.quality_name)
+            .map(|i| i.rank)
+            .or(Some(candidate.profile_rank));
+
+        if let (Some(c_rank), Some(n_rank)) = (curr_rank, cand_rank) {
+            return n_rank > c_rank;
+        }
+    }
+
+    let tier_score = |q: Quality| -> i32 {
+        match q {
+            Quality::Remux2160p | Quality::Bluray2160p | Quality::WEBDL2160p => 110,
+            Quality::Remux1080p | Quality::Bluray1080p | Quality::WEBDL1080p => 100,
+            Quality::HDTV1080p => 85,
+            Quality::Bluray720p | Quality::WEBDL720p => 75,
+            Quality::HDTV720p => 65,
+            Quality::WEBDL480p | Quality::SDTV => 35,
+            Quality::Unknown => 10,
+        }
+    };
+
+    tier_score(candidate.quality) > tier_score(parse_quality(curr))
 }
 
 async fn load_quality_profile_for_media(
@@ -578,9 +827,45 @@ async fn has_any_video_in_dir(dir: &Path) -> anyhow::Result<bool> {
     Ok(!videos.is_empty())
 }
 
+/// Safely removes a replaced media file on disk after an upgrade is imported and rescanned.
+/// Never deletes directories or any file matching `kept_file_path`.
+async fn delete_replaced_file_if_present(
+    old_file_path: Option<&str>,
+    kept_file_path: &Path,
+) {
+    let Some(raw) = old_file_path.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+
+    let old_path = PathBuf::from(raw);
+    if old_path == kept_file_path {
+        return;
+    }
+
+    match fs::symlink_metadata(&old_path).await {
+        Ok(meta) if meta.is_file() => {
+            if let Err(err) = fs::remove_file(&old_path).await {
+                eprintln!(
+                    "[UPGRADE] Failed to delete old file '{}': {}",
+                    old_path.display(),
+                    err
+                );
+            } else {
+                println!(
+                    "[UPGRADE] Deleted old file '{}' after importing '{}'",
+                    old_path.display(),
+                    kept_file_path.display()
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Checks active downloads (optionally filtered to a single `info_hash`), moves completed
-/// video + subtitle files into `root_folder`, deletes remaining download files for that release,
-/// removes the torrent from the client, rescans `root_folder`, and removes the `downloads` row.
+/// video + subtitle files into `root_folder`, deletes replaced files on upgrades,
+/// deletes remaining download files for that release, removes the torrent from the client,
+/// rescans `root_folder`, and removes the `downloads` row.
 pub async fn process_completed_downloads_for(
     db: &SqlitePool,
     http: &Client,
@@ -632,6 +917,8 @@ pub async fn process_completed_downloads_for(
         println!("[IMPORT] Completed download detected: '{}'", record.title);
 
         let mut imported_any_media = false;
+        let mut previous_file_to_delete: Option<String> = None;
+        let mut newly_imported_file: Option<PathBuf> = None;
 
         if let Some(media_id) = record.media_item_id {
             let media_info: Option<MediaRootInfo> = sqlx::query_as(
@@ -642,8 +929,34 @@ pub async fn process_completed_downloads_for(
             .await?;
 
             if let Some(info) = media_info {
+                // Note: for movies, `scan_directory` stores the full movie file path in
+                // `media_items.root_folder` once imported. Resolve the parent directory when
+                // `root_folder` points to an existing file so `create_dir_all` gets a folder.
                 let media_root = match info.root_folder.as_deref().map(str::trim) {
-                    Some(existing) if !existing.is_empty() => PathBuf::from(existing),
+                    Some(existing) if !existing.is_empty() => {
+                        let existing_path = PathBuf::from(existing);
+                        if fs::symlink_metadata(&existing_path)
+                            .await
+                            .map(|m| m.is_file())
+                            .unwrap_or(false)
+                        {
+                            previous_file_to_delete = Some(existing.to_string());
+                            existing_path
+                                .parent()
+                                .map(Path::to_path_buf)
+                                .unwrap_or_else(|| {
+                                    build_default_media_root(
+                                        &info.media_type,
+                                        &info.title,
+                                        info.year,
+                                        movies_dir,
+                                        shows_dir,
+                                    )
+                                })
+                        } else {
+                            existing_path
+                        }
+                    }
                     _ => build_default_media_root(
                         &info.media_type,
                         &info.title,
@@ -673,6 +986,7 @@ pub async fn process_completed_downloads_for(
                                 "[IMPORT] Moved movie file to: {}",
                                 moved_file.display()
                             );
+                            newly_imported_file = Some(moved_file);
                             imported_any_media = true;
                         } else {
                             println!(
@@ -683,14 +997,15 @@ pub async fn process_completed_downloads_for(
                         }
                     } else if info.media_type == "tv" {
                         if let Some(ep_id) = record.episode_id {
-                            let ep_info: Option<(i32, i32)> = sqlx::query_as(
-                                "SELECT season_number, episode_number FROM episodes WHERE id = ?",
+                            let ep_info: Option<(i32, i32, Option<String>)> = sqlx::query_as(
+                                "SELECT season_number, episode_number, file_path FROM episodes WHERE id = ?",
                             )
                             .bind(ep_id)
                             .fetch_optional(db)
                             .await?;
 
-                            if let Some((season_num, _ep_num)) = ep_info {
+                            if let Some((season_num, _ep_num, prev_ep_path)) = ep_info {
+                                previous_file_to_delete = prev_ep_path;
                                 let season_dir =
                                     media_root.join(format!("Season {:02}", season_num));
                                 fs::create_dir_all(&season_dir).await?;
@@ -702,6 +1017,7 @@ pub async fn process_completed_downloads_for(
                                         "[IMPORT] Moved episode file to: {}",
                                         moved_file.display()
                                     );
+                                    newly_imported_file = Some(moved_file);
                                     imported_any_media = true;
                                 }
                             }
@@ -711,6 +1027,22 @@ pub async fn process_completed_downloads_for(
                                 ParsedMedia::Episode { season, .. } => Some(season),
                                 _ => None,
                             };
+
+                            // Capture existing episode paths before moving a season pack
+                            // so any upgraded episodes in the pack also have old files removed.
+                            let existing_pack_eps: Vec<(i32, i32, Option<String>)> =
+                                sqlx::query_as(
+                                    r#"
+                                    SELECT season_number, episode_number, file_path
+                                    FROM episodes
+                                    WHERE media_item_id = ?
+                                      AND file_path IS NOT NULL
+                                      AND TRIM(file_path) != ''
+                                    "#,
+                                )
+                                .bind(media_id)
+                                .fetch_all(db)
+                                .await?;
 
                             let moved_files = move_tv_pack_videos_and_subtitles(
                                 src,
@@ -725,6 +1057,27 @@ pub async fn process_completed_downloads_for(
                                     moved_files.len(),
                                     record.title
                                 );
+                                for moved in &moved_files {
+                                    if let Some(fname) =
+                                        moved.file_name().and_then(|n| n.to_str())
+                                    {
+                                        if let ParsedMedia::Episode {
+                                            season, episode, ..
+                                        } = parse_release_title(fname)
+                                        {
+                                            if let Some((_, _, Some(old_p))) = existing_pack_eps
+                                                .iter()
+                                                .find(|(s, e, _)| *s == season && *e == episode)
+                                            {
+                                                delete_replaced_file_if_present(
+                                                    Some(old_p.as_str()),
+                                                    moved,
+                                                )
+                                                .await;
+                                            }
+                                        }
+                                    }
+                                }
                                 imported_any_media = true;
                             } else {
                                 println!(
@@ -805,6 +1158,18 @@ pub async fn process_completed_downloads_for(
                 } else {
                     None
                 };
+
+                // Delete the old replaced file before `scan_directory` runs so the scan
+                // only sees the newly imported file inside `media_root`.
+                if imported_any_media {
+                    if let Some(ref kept_path) = newly_imported_file {
+                        delete_replaced_file_if_present(
+                            previous_file_to_delete.as_deref(),
+                            kept_path,
+                        )
+                        .await;
+                    }
+                }
 
                 let tmdb_key = tmdb_api_key.read().await.clone();
                 if let Err(scan_err) = scan_directory(db, http, &tmdb_key, &root_str).await {

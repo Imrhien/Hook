@@ -1252,11 +1252,7 @@ export default function App() {
       body: JSON.stringify({ quality_profile_id: nextProfileId }),
     });
     if (res.ok) {
-      setLibrary((prev) =>
-        prev.map((m) =>
-          m.id === mediaId ? { ...m, quality_profile_id: nextProfileId } : m
-        )
-      );
+      await fetchLibrary();
       notify('Updated desired quality profile');
     } else {
       notify('Failed to update quality profile');

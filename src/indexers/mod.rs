@@ -82,7 +82,12 @@ fn build_magnet(info_hash: &str, name: &str) -> String {
 /// safely across async tasks without paying regex-compilation cost every time.
 fn bad_release_regex() -> &'static Regex {
     static BAD_RE: OnceLock<Regex> = OnceLock::new();
-    BAD_RE.get_or_init(|| Regex::new(r"(?i)\b(cam|ts|telesync|hdcam)\b").unwrap())
+    BAD_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b(cam|hdcam|camrip|ts|hdts|telesync|tc|telecine|scr|screener|dvdscr|workprint|r5)\b",
+        )
+        .unwrap()
+    })
 }
 
 /// Parses canonical Quality via `crate::parser::parse_quality` and computes a score
@@ -489,6 +494,18 @@ impl ReleaseCandidate {
             self.rejection_reason = Some(format!(
                 "Quality '{}' is not allowed in profile '{}'",
                 self.quality_name, profile.name
+            ));
+            return;
+        }
+
+        // Hard-reject CAM / Telesync / Telecine / Screener releases so a single
+        // CAM release (e.g. "Wildwood.2026.CAM.1080p...") is never grabbed.
+        if bad_release_regex().is_match(&self.title) {
+            self.matches_profile = false;
+            self.profile_rank = 0;
+            self.rejection_reason = Some(format!(
+                "Rejected CAM/low-quality release '{}'",
+                self.title
             ));
             return;
         }

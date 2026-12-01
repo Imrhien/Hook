@@ -199,6 +199,67 @@ pub fn parse_release_title(title: &str) -> ParsedMedia {
     }
 }
 
+// Checks release titles for CAM, Telesync, Telecine, Screener, Workprint, or R5 tags
+// (such as "Wildwood.2026.CAM.1080p.AR.EN-CinemaCity") so they are never treated as
+// valid or upgraded media.
+pub fn is_cam_or_low_quality_release(title: &str) -> bool {
+    let lower = title.to_lowercase();
+    let cam_tokens = [
+        "cam",
+        "hdcam",
+        "camrip",
+        "ts",
+        "hdts",
+        "telesync",
+        "tc",
+        "telecine",
+        "scr",
+        "screener",
+        "dvdscr",
+        "workprint",
+        "r5",
+    ];
+
+    cam_tokens.iter().any(|tok| has_token(&lower, tok))
+}
+
+// Determines whether an item with `current_quality` should be marked `'upgrade'`
+// under the assigned `QualityProfile`.
+// Note: `profile.items` is ordered by `rank DESC` (higher `rank` = better quality).
+pub fn needs_quality_upgrade(
+    current_quality: Option<&str>,
+    upgrade_allowed: bool,
+    cutoff_quality: &str,
+    items: &[crate::models::QualityProfileItem],
+) -> bool {
+    if !upgrade_allowed {
+        return false;
+    }
+
+    let Some(curr) = current_quality.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+
+    // If the current file is Unknown or CAM/low-quality, it is eligible for an upgrade.
+    if curr.eq_ignore_ascii_case("Unknown") || is_cam_or_low_quality_release(curr) {
+        return true;
+    }
+
+    let curr_rank = items.iter().find(|i| i.quality == curr).map(|i| i.rank);
+    let cutoff_rank = items
+        .iter()
+        .find(|i| i.quality == cutoff_quality)
+        .map(|i| i.rank);
+
+    match (curr_rank, cutoff_rank) {
+        // Current quality is in the profile and strictly below the cutoff rank.
+        (Some(c_rank), Some(cut_rank)) => c_rank < cut_rank,
+        // Current quality isn't listed as allowed in the profile -> eligible to upgrade.
+        (None, Some(_)) => true,
+        _ => false,
+    }
+}
+
 /// Recalculates a TV show's `status` (`'available'` vs `'partial'`) from episodes
 /// in seasons greater than 0 (ignoring Season 0 / specials).
 async fn refresh_tv_series_status(db: &SqlitePool, media_id: i64) -> anyhow::Result<()> {
